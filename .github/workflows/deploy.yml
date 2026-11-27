@@ -1,4 +1,4 @@
-name: Deploy Web App & Edge Functions
+name: Deploy Web App
 
 on:
   push:
@@ -52,27 +52,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-  deploy-edge-function:
-    needs: build-and-deploy
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.22.6
-
-      - name: Deploy Edge Function
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-        run: |
-          PROJECT_REF="${SUPABASE_PROJECT_REF}"
-          if [ -z "$PROJECT_REF" ]; then
-            PROJECT_REF=$(echo "$VITE_SUPABASE_URL" | sed -E 's|https://([^.]+)\.supabase\.co.*|\1|')
-          fi
-          supabase functions deploy checkin --project-ref "$PROJECT_REF" --no-verify-jwt
