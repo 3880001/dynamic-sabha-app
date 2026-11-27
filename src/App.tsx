@@ -6,7 +6,7 @@ import {
   UserCheck, LogOut, Sparkles, Users, Download, PlusCircle, Award, ListChecks,
   Printer, X, Navigation, Check, Loader2, User, Plus, Trash2, ChevronDown, ChevronUp,
   MessageSquare, Image as ImageIcon, UploadCloud, Edit3, Lock, Mail, BellRing,
-  KeyRound, Share2, Copy, AlertTriangle, Star, UserPlus
+  KeyRound, Share2, Copy
 } from 'lucide-react';
 
 interface Child {
@@ -21,7 +21,6 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'events' | 'scan' | 'profile' | 'admin'>('events');
   const [events, setEvents] = useState<any[]>([]);
   const [unlockedEventIds, setUnlockedEventIds] = useState<Set<string>>(new Set());
-  const [eventSponsors, setEventSponsors] = useState<Record<string, any[]>>({});
   const [userRsvps, setUserRsvps] = useState<Record<string, any>>({});
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -34,12 +33,6 @@ export default function App() {
   const [showJoinCodeModal, setShowJoinCodeModal] = useState(false);
   const [inputJoinCode, setInputJoinCode] = useState('');
   const [isJoiningEvent, setIsJoiningEvent] = useState(false);
-
-  // Sponsor Gratitude Pop-Up Modal State (For Devotees)
-  const [sponsorGratitudeEvent, setSponsorGratitudeEvent] = useState<any | null>(null);
-
-  // Family Info Reminder Pop-Up State
-  const [showFamilyReminderPopup, setShowFamilyReminderPopup] = useState(false);
 
   // Profile Edit State
   const [editName, setEditName] = useState('');
@@ -145,8 +138,9 @@ export default function App() {
     }
   };
 
+  // Join Event by Code (Called manually or via ?join= parameter)
   const handleJoinByCode = async (codeToUnlock: string, showToast = true) => {
-    if (!codeToUnlock || !codeToUnlock.trim()) return;
+    if (!codeToUnlock.trim()) return;
     setIsJoiningEvent(true);
     try {
       const { data, error } = await supabase.rpc('unlock_event_by_code', {
@@ -159,127 +153,17 @@ export default function App() {
         if (showToast) alert(`Event unlocked: "${data.title}"!`);
         setShowJoinCodeModal(false);
         setInputJoinCode('');
-        localStorage.removeItem('pending_join_code');
-
-        const { data: { session: currentSession } } = await supabase.auth.getSession();
-        if (currentSession) {
-          await fetchUnlockedEvents(currentSession.user.id);
-          await loadEvents();
-          setActiveTab('events');
+        if (session) {
+          fetchUnlockedEvents(session.user.id);
+          loadEvents();
         }
       } else {
         if (showToast) alert(data?.error || 'Invalid Sabha Code.');
       }
     } catch (err: any) {
-      if (showToast) alert(`Error unlocking event: ${err.message}`);
+      if (showToast) alert(`Error: ${err.message}`);
     } finally {
       setIsJoiningEvent(false);
-    }
-  };
-
-  // Permanent Delete Event (Super Admin Only)
-  const handleDeleteEventPermanent = async (eventId: string, title: string) => {
-    if (profile?.role !== 'SUPER_ADMIN') {
-      alert('Only Super Admin can permanently delete events.');
-      return;
-    }
-    const confirmDelete = window.confirm(
-      `Are you sure you want to permanently delete "${title}"? This cannot be undone.`
-    );
-    if (!confirmDelete) return;
-
-    const { error } = await supabase.from('events').delete().eq('event_id', eventId);
-    if (error) {
-      alert(`Delete failed: ${error.message}`);
-    } else {
-      alert(`Event "${title}" has been permanently deleted.`);
-      if (selectedAdminEventId === eventId) {
-        setSelectedAdminEventId('');
-      }
-      loadEvents();
-      loadAdminData();
-    }
-  };
-
-  // Permanent Delete User (Super Admin Only)
-  const handleDeleteUser = async (targetUserId: string, userName: string) => {
-    if (profile?.role !== 'SUPER_ADMIN') {
-      alert('Only Super Admin can delete users.');
-      return;
-    }
-
-    if (targetUserId === session?.user?.id) {
-      alert('You cannot delete your own Super Admin account.');
-      return;
-    }
-
-    const confirmDelete = window.confirm(
-      `Are you sure you want to permanently delete "${userName}"? This will remove their profile, RSVP records, and attendance history.`
-    );
-    if (!confirmDelete) return;
-
-    try {
-      // First try via RPC to completely wipe auth user; fallback to profile deletion
-      const { error: rpcError } = await supabase.rpc('delete_user_by_admin', {
-        target_user_id: targetUserId,
-      });
-
-      if (rpcError) {
-        // Fallback: Delete directly from profiles table
-        const { error: deleteError } = await supabase
-          .from('profiles')
-          .delete()
-          .eq('id', targetUserId);
-
-        if (deleteError) throw deleteError;
-      }
-
-      alert(`User "${userName}" has been successfully deleted.`);
-      setAllUsers((prev) => prev.filter((u) => u.id !== targetUserId));
-      loadAdminData();
-    } catch (err: any) {
-      alert(`Failed to delete user: ${err.message}`);
-    }
-  };
-
-  // Request Deletion (Organizer Workflow)
-  const handleRequestDeletion = async (eventId: string, title: string) => {
-    const reason = window.prompt(`Please provide a reason to request deletion for "${title}":`);
-    if (!reason || !reason.trim()) return;
-
-    const { error } = await supabase
-      .from('events')
-      .update({
-        deletion_requested: true,
-        deletion_reason: reason.trim(),
-        deletion_requested_by: session.user.id,
-      })
-      .eq('event_id', eventId);
-
-    if (error) {
-      alert(`Error submitting request: ${error.message}`);
-    } else {
-      alert(`Deletion request submitted to Super Admin for "${title}".`);
-      loadEvents();
-    }
-  };
-
-  // Reject / Cancel Deletion Request (Super Admin)
-  const handleRejectDeletionRequest = async (eventId: string, title: string) => {
-    const { error } = await supabase
-      .from('events')
-      .update({
-        deletion_requested: false,
-        deletion_reason: null,
-        deletion_requested_by: null,
-      })
-      .eq('event_id', eventId);
-
-    if (error) {
-      alert(`Error resetting request: ${error.message}`);
-    } else {
-      alert(`Deletion request for "${title}" has been dismissed.`);
-      loadEvents();
     }
   };
 
@@ -290,10 +174,6 @@ export default function App() {
       const type = params.get('type') as any;
       const checkinToken = params.get('checkin');
       const joinParam = params.get('join');
-
-      if (joinParam) {
-        localStorage.setItem('pending_join_code', joinParam.trim().toUpperCase());
-      }
 
       if (token_hash && type) {
         const { error } = await supabase.auth.verifyOtp({ token_hash, type });
@@ -310,10 +190,9 @@ export default function App() {
         }
       }
 
-      const codeToUnlock = joinParam || localStorage.getItem('pending_join_code');
-      if (codeToUnlock && currentSession) {
+      if (joinParam && currentSession) {
         window.history.replaceState({}, document.title, window.location.pathname);
-        await handleJoinByCode(codeToUnlock, false);
+        handleJoinByCode(joinParam, false);
       }
     };
 
@@ -329,18 +208,13 @@ export default function App() {
       }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession) {
         fetchProfile(newSession.user.id);
-        await fetchUnlockedEvents(newSession.user.id);
+        fetchUnlockedEvents(newSession.user.id);
         fetchUserRsvps(newSession.user.id);
         handleUrlParams(newSession);
-
-        const storedJoinCode = localStorage.getItem('pending_join_code');
-        if (storedJoinCode) {
-          await handleJoinByCode(storedJoinCode, false);
-        }
       } else {
         setProfile(null);
         setUnlockedEventIds(new Set());
@@ -387,32 +261,12 @@ export default function App() {
   };
 
   const loadEvents = async () => {
-    const { data } = await supabase
-      .from('events')
-      .select('*, profiles:deletion_requested_by(name, email)')
-      .order('date_time', { ascending: true });
-
+    const { data } = await supabase.from('events').select('*').order('date_time', { ascending: true });
     if (data) {
       setEvents(data);
-      if (data.length > 0) {
-        setSelectedAdminEventId((prev) => prev && data.some((e) => e.event_id === prev) ? prev : data[0].event_id);
+      if (data.length > 0 && !selectedAdminEventId) {
+        setSelectedAdminEventId(data[0].event_id);
       }
-    }
-    loadEventSponsors();
-  };
-
-  const loadEventSponsors = async () => {
-    const { data } = await supabase
-      .from('event_sponsors')
-      .select('event_id, user_id, profiles(id, name, email)');
-
-    if (data) {
-      const map: Record<string, any[]> = {};
-      data.forEach((row: any) => {
-        if (!map[row.event_id]) map[row.event_id] = [];
-        if (row.profiles) map[row.event_id].push(row.profiles);
-      });
-      setEventSponsors(map);
     }
   };
 
@@ -427,25 +281,7 @@ export default function App() {
     if (rsvps) setRsvpStats(rsvps);
   };
 
-  // Check sponsor gratitude pop-up
-  useEffect(() => {
-    if (!session || events.length === 0) return;
-    const now = Date.now();
-    for (const ev of events) {
-      if (new Date(ev.date_time).getTime() > now) {
-        const sponsorsList = eventSponsors[ev.event_id] || [];
-        const isSponsor = sponsorsList.some((s) => s.id === session.user.id) || profile?.sponsor_flag;
-        const dismissedKey = `sponsor_thanks_seen_${ev.event_id}_${session.user.id}`;
-        if (isSponsor && !sessionStorage.getItem(dismissedKey)) {
-          setSponsorGratitudeEvent(ev);
-          sessionStorage.setItem(dismissedKey, 'true');
-          break;
-        }
-      }
-    }
-  }, [events, eventSponsors, session, profile]);
-
-  // Check upcoming event RSVP pop-up
+  // Check upcoming event to trigger in-app pop-up if RSVP is pending
   useEffect(() => {
     if (!session || events.length === 0) return;
     const now = Date.now();
@@ -455,96 +291,31 @@ export default function App() {
       return isFuture && isAccessible && !userRsvps[ev.event_id];
     });
 
-    if (upcoming && !sponsorGratitudeEvent) {
+    if (upcoming) {
       setPopupEvent(upcoming);
       setShowPendingRsvpPopup(true);
     }
-  }, [events, userRsvps, unlockedEventIds, session, profile, sponsorGratitudeEvent]);
-
-  // Check missing family info reminder pop-up (Triggers only if no RSVP pop-up is active)
-  useEffect(() => {
-    if (!session || !profile) return;
-    // Condition: User has not filled spouse name and has 0 children
-    const hasSpouse = profile.spouse_name && profile.spouse_name.trim().length > 0;
-    const hasChildren = Array.isArray(profile.children) && profile.children.length > 0;
-    const reminderDismissed = sessionStorage.getItem(`family_reminder_seen_${session.user.id}`);
-
-    if (!hasSpouse && !hasChildren && !reminderDismissed && !showPendingRsvpPopup && !sponsorGratitudeEvent) {
-      const timer = setTimeout(() => {
-        setShowFamilyReminderPopup(true);
-        sessionStorage.setItem(`family_reminder_seen_${session.user.id}`, 'true');
-      }, 1200); // 1.2s delay for gentle entrance
-      return () => clearTimeout(timer);
-    }
-  }, [session, profile, showPendingRsvpPopup, sponsorGratitudeEvent]);
-
-  const handleToggleEventSponsor = async (eventId: string, userId: string, currentlyAssigned: boolean) => {
-    if (profile?.role !== 'SUPER_ADMIN' && profile?.role !== 'ORGANIZER') {
-      alert('Only Organizers and Super Admins can assign event sponsors.');
-      return;
-    }
-
-    if (currentlyAssigned) {
-      const { error } = await supabase
-        .from('event_sponsors')
-        .delete()
-        .eq('event_id', eventId)
-        .eq('user_id', userId);
-      if (error) alert(error.message);
-      else loadEventSponsors();
-    } else {
-      const { error } = await supabase
-        .from('event_sponsors')
-        .insert({ event_id: eventId, user_id: userId });
-      if (error) alert(error.message);
-      else {
-        alert('Devotee designated as sponsor for this assembly!');
-        loadEventSponsors();
-      }
-    }
-  };
+  }, [events, userRsvps, unlockedEventIds, session, profile]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    const pendingCode = localStorage.getItem('pending_join_code');
-    const redirectUrl = pendingCode
-      ? `https://3880001.github.io/dynamic-sabha-app/?join=${encodeURIComponent(pendingCode)}`
-      : 'https://3880001.github.io/dynamic-sabha-app/';
-
     if (isRegistering) {
-      const { data, error } = await supabase.auth.signUp({
+      const { error } = await supabase.auth.signUp({
         email: authEmail,
         password: authPassword,
         options: {
           data: { name: authName, role: 'ATTENDEE' },
-          emailRedirectTo: redirectUrl,
+          emailRedirectTo: 'https://3880001.github.io/dynamic-sabha-app/',
         },
       });
-      if (error) {
-        alert(error.message);
-      } else {
-        if (data.session) {
-          alert('Registration successful! Welcome to the Sabha Portal.');
-          if (pendingCode) {
-            await handleJoinByCode(pendingCode, false);
-          }
-        } else {
-          alert('Jai Swaminarayan! Verification link sent to your email. Click the link to complete registration and view your Sabha.');
-        }
-      }
+      if (error) alert(error.message);
+      else alert('Jai Swaminarayan! Verification link sent to your email.');
     } else {
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: authEmail,
         password: authPassword,
       });
-      if (error) {
-        alert(error.message);
-      } else if (data.session) {
-        if (pendingCode) {
-          await handleJoinByCode(pendingCode, false);
-        }
-      }
+      if (error) alert(error.message);
     }
   };
 
@@ -668,7 +439,6 @@ export default function App() {
         children: children,
       }));
       setProfileSaveSuccess(true);
-      setShowFamilyReminderPopup(false);
       setTimeout(() => setProfileSaveSuccess(false), 3000);
       loadAdminData();
     }
@@ -682,6 +452,7 @@ export default function App() {
     setChildren(updated);
   };
 
+  // Debounced Live Address Search
   useEffect(() => {
     if (!newEvent.address || newEvent.address.trim().length < 3) {
       setAddressSuggestions([]);
@@ -727,6 +498,7 @@ export default function App() {
     setShowAddressDropdown(false);
   };
 
+  // Copy WhatsApp Invite Link to Clipboard
   const copyWhatsAppInvite = (joinCode: string, title: string) => {
     const inviteUrl = `https://3880001.github.io/dynamic-sabha-app/?join=${encodeURIComponent(joinCode)}`;
     const textToShare = `Jai Swaminarayan! Please RSVP for "${title}". Tap this link to view details and submit: ${inviteUrl}`;
@@ -737,6 +509,7 @@ export default function App() {
     );
   };
 
+  // Event Creation with Flyer Upload and Join Code
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsUploadingFlyer(true);
@@ -823,7 +596,7 @@ export default function App() {
 
   const handleToggleSponsor = async (targetUserId: string, currentStatus: boolean) => {
     if (profile?.role !== 'SUPER_ADMIN') {
-      alert('Only Sabha Super Admins can manage global sponsor tags.');
+      alert('Only Sabha Super Admins can manage sponsor tags.');
       return;
     }
     const { error } = await supabase.from('profiles').update({ sponsor_flag: !currentStatus }).eq('id', targetUserId);
@@ -893,8 +666,6 @@ export default function App() {
     };
   }, [activeTab]);
 
-  const storedPendingCode = typeof window !== 'undefined' ? localStorage.getItem('pending_join_code') : null;
-
   if (!session) {
     return (
       <div className="min-h-screen bg-[#FAF6F0] flex flex-col justify-center items-center px-4 py-8">
@@ -905,13 +676,6 @@ export default function App() {
           <span className="text-xs uppercase tracking-widest font-bold text-[#C56B27]">BAPS Swaminarayan Sanstha</span>
           <h1 className="text-2xl font-serif font-bold text-[#781D26] mt-1">Dynamic Sabha Portal</h1>
           <p className="text-xs text-slate-500 mt-1 mb-4">Attendance & Event Check-In</p>
-
-          {storedPendingCode && (
-            <div className="mb-4 p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-[#C56B27]" />
-              <span>Sabha Invite: <strong>{storedPendingCode}</strong> attached</span>
-            </div>
-          )}
 
           {verificationMessage && (
             <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold">
@@ -959,7 +723,7 @@ export default function App() {
               type="submit"
               className="w-full py-2.5 bg-gradient-to-r from-[#C56B27] to-[#781D26] text-white rounded-xl text-sm font-bold shadow"
             >
-              {isRegistering ? 'Register & Open Sabha' : 'Sign In & Open Sabha'}
+              {isRegistering ? 'Register for Sabha' : 'Sign In'}
             </button>
           </form>
 
@@ -974,6 +738,8 @@ export default function App() {
     );
   }
 
+  // Filter events visible to the current attendee:
+  // Admins & Organizers see all upcoming events. Devotees see upcoming events they have unlocked.
   const visibleEvents = events.filter((ev) => {
     const isFuture = new Date(ev.date_time).getTime() > Date.now();
     if (!isFuture) return false;
@@ -987,11 +753,6 @@ export default function App() {
     0
   );
 
-  const deletionRequestedEvents = events.filter((ev) => ev.deletion_requested === true);
-  const currentlySelectedEvent = events.find((e) => e.event_id === selectedAdminEventId);
-  const isSuperAdmin = profile?.role === 'SUPER_ADMIN';
-  const isOrganizer = profile?.role === 'ORGANIZER';
-
   return (
     <div className="max-w-md mx-auto min-h-screen bg-[#FAF6F0] pb-24">
       {/* Header */}
@@ -1004,12 +765,12 @@ export default function App() {
             <p className="text-[10px] font-bold tracking-wider uppercase text-[#C56B27]">Jai Swaminarayan</p>
             <h2 className="text-base font-serif font-bold text-slate-900 leading-tight flex items-center gap-1.5">
               {profile?.name || 'Devotee'}
-              {isSuperAdmin && (
+              {profile?.role === 'SUPER_ADMIN' && (
                 <span className="text-[9px] bg-red-100 text-red-800 font-bold px-1.5 py-0.2 rounded border border-red-200">
                   SUPER ADMIN
                 </span>
               )}
-              {isOrganizer && (
+              {profile?.role === 'ORGANIZER' && (
                 <span className="text-[9px] bg-blue-100 text-blue-800 font-bold px-1.5 py-0.2 rounded border border-blue-200">
                   ORGANIZER
                 </span>
@@ -1056,11 +817,10 @@ export default function App() {
                 const isCompleted = !!userRsvp;
                 const isEditing = editingRsvpEventId === ev.event_id;
                 const lockedToday = isCompleted && isRsvpSubmittedToday(userRsvp.created_at);
-                const isStaff = isSuperAdmin || isOrganizer;
-                const currentEventSponsors = eventSponsors[ev.event_id] || [];
+                const isStaff = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ORGANIZER';
 
                 return (
-                  <div key={ev.event_id} className="bg-white border border-[#E7DECE] rounded-2xl p-4 shadow-sm overflow-hidden relative">
+                  <div key={ev.event_id} className="bg-white border border-[#E7DECE] rounded-2xl p-4 shadow-sm overflow-hidden">
                     {/* Event Flyer */}
                     {ev.flyer_url && (
                       <div
@@ -1080,35 +840,10 @@ export default function App() {
 
                     <div className="flex justify-between items-start gap-2">
                       <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-serif font-bold text-lg text-slate-900 leading-snug">{ev.title}</h3>
-                          {ev.deletion_requested && (
-                            <span className="text-[9px] bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold border border-red-200">
-                              Deletion Requested
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Event Sponsors Display on Card */}
-                        {currentEventSponsors.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1">
-                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> Sponsors:
-                            </span>
-                            {currentEventSponsors.map((sp: any) => (
-                              <span
-                                key={sp.id}
-                                className="text-[10px] font-bold text-amber-900 bg-amber-100/80 border border-amber-300 px-2 py-0.5 rounded-full"
-                              >
-                                {sp.name}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
+                        <h3 className="font-serif font-bold text-lg text-slate-900 leading-snug">{ev.title}</h3>
                         {/* Sabha Code is visible only to Super Admins & Organizers */}
                         {isStaff && ev.join_code && (
-                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                          <div className="flex items-center gap-2 mt-1.5">
                             <span className="text-[11px] font-mono font-bold text-[#781D26] bg-amber-50 px-2 py-0.5 rounded border border-amber-300 inline-flex items-center gap-1">
                               <KeyRound className="w-3 h-3 text-[#C56B27]" />
                               Code: {ev.join_code}
@@ -1125,39 +860,14 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Top Action Buttons (Staff Only) */}
+                      {/* Staff Entrance QR Launch */}
                       {isStaff && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => openQRPoster(ev)}
-                            className="flex items-center gap-1 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#C56B27] px-2.5 py-1 rounded-lg text-xs font-bold transition"
-                            title="Entrance QR Poster"
-                          >
-                            <QrCode className="w-3.5 h-3.5" /> QR
-                          </button>
-
-                          {isSuperAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteEventPermanent(ev.event_id, ev.title)}
-                              className="p-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs border border-red-200 transition"
-                              title="Permanently Delete Event"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-
-                          {isOrganizer && !ev.deletion_requested && (
-                            <button
-                              type="button"
-                              onClick={() => handleRequestDeletion(ev.event_id, ev.title)}
-                              className="p-1 bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 rounded-lg text-xs border border-slate-200 transition"
-                              title="Request Event Deletion from Super Admin"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
+                        <button
+                          onClick={() => openQRPoster(ev)}
+                          className="flex items-center gap-1 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#C56B27] px-2.5 py-1 rounded-lg text-xs font-bold transition shrink-0"
+                        >
+                          <QrCode className="w-3.5 h-3.5" /> Entrance QR
+                        </button>
                       )}
                     </div>
 
@@ -1489,7 +1199,7 @@ export default function App() {
         )}
 
         {/* TAB 4: ADMIN & ORGANIZER CONSOLE */}
-        {activeTab === 'admin' && (isSuperAdmin || isOrganizer) && (
+        {activeTab === 'admin' && (profile?.role === 'SUPER_ADMIN' || profile?.role === 'ORGANIZER') && (
           <div className="space-y-6">
             {/* Top Overview Badges */}
             <div className="grid grid-cols-3 gap-2">
@@ -1510,60 +1220,6 @@ export default function App() {
                 <p className="text-xl font-black text-emerald-700">{attendanceStats.length}</p>
               </div>
             </div>
-
-            {/* SUPER ADMIN REVIEW QUEUE: PENDING EVENT DELETION REQUESTS */}
-            {isSuperAdmin && deletionRequestedEvents.length > 0 && (
-              <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-red-800">
-                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                  <h3 className="font-serif font-bold text-sm">Event Deletion Requests ({deletionRequestedEvents.length})</h3>
-                </div>
-                <p className="text-[11px] text-red-700">
-                  Organizers have requested the following events to be deleted. Review and choose to approve permanent deletion or reject.
-                </p>
-
-                <div className="space-y-2">
-                  {deletionRequestedEvents.map((reqEv) => (
-                    <div key={reqEv.event_id} className="p-3 bg-white border border-red-200 rounded-xl space-y-2">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <p className="font-bold text-slate-900 text-xs">{reqEv.title}</p>
-                          <p className="text-[10px] text-slate-500">
-                            {new Date(reqEv.date_time).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} at {reqEv.venue}
-                          </p>
-                        </div>
-                        <span className="text-[9px] bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold">
-                          Pending Review
-                        </span>
-                      </div>
-
-                      {reqEv.deletion_reason && (
-                        <p className="text-[11px] text-slate-700 bg-red-50/60 p-2 rounded border border-red-100 italic">
-                          Reason: "{reqEv.deletion_reason}"
-                        </p>
-                      )}
-
-                      <div className="flex gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEventPermanent(reqEv.event_id, reqEv.title)}
-                          className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Approve & Delete Permanently
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRejectDeletionRequest(reqEv.event_id, reqEv.title)}
-                          className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold transition"
-                        >
-                          Reject / Keep Event
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Event Management & Creator */}
             <div className="bg-white border border-[#E7DECE] rounded-2xl p-4 space-y-3">
@@ -1746,78 +1402,20 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Event Select Dropdown + Direct Permanent Delete Button */}
               <div>
-                <div className="flex justify-between items-center">
-                  <label className="text-[10px] font-bold text-slate-600 uppercase">Select Assembly (Active & Past)</label>
-                  {isSuperAdmin && currentlySelectedEvent && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEventPermanent(currentlySelectedEvent.event_id, currentlySelectedEvent.title)}
-                      className="text-[10px] font-bold text-red-600 hover:text-red-800 flex items-center gap-1 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-0.5 rounded transition"
-                      title="Permanently delete this selected event"
-                    >
-                      <Trash2 className="w-3 h-3" /> Delete This Event
-                    </button>
-                  )}
-                  {isOrganizer && currentlySelectedEvent && !currentlySelectedEvent.deletion_requested && (
-                    <button
-                      type="button"
-                      onClick={() => handleRequestDeletion(currentlySelectedEvent.event_id, currentlySelectedEvent.title)}
-                      className="text-[10px] font-bold text-slate-600 hover:text-red-600 flex items-center gap-1 bg-slate-100 hover:bg-red-50 border border-slate-200 px-2 py-0.5 rounded transition"
-                      title="Request deletion of this event"
-                    >
-                      <Trash2 className="w-3 h-3" /> Request Deletion
-                    </button>
-                  )}
-                </div>
-
+                <label className="text-[10px] font-bold text-slate-600 uppercase">Select Assembly</label>
                 <select
                   value={selectedAdminEventId}
                   onChange={(e) => setSelectedAdminEventId(e.target.value)}
                   className="w-full mt-1 px-3 py-2 border rounded-xl text-xs font-semibold bg-white text-slate-800"
                 >
-                  {events.map((ev) => {
-                    const isPast = new Date(ev.date_time).getTime() < Date.now();
-                    return (
-                      <option key={ev.event_id} value={ev.event_id}>
-                        {isPast ? '[OLD / PAST] ' : ''}{ev.title} ({new Date(ev.date_time).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })})
-                      </option>
-                    );
-                  })}
+                  {events.map((ev) => (
+                    <option key={ev.event_id} value={ev.event_id}>
+                      {ev.title} ({new Date(ev.date_time).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })})
+                    </option>
+                  ))}
                 </select>
               </div>
-
-              {/* Current Event Sponsors Tagging Row */}
-              {currentlySelectedEvent && (
-                <div className="p-3 bg-[#FAF6F0] border border-[#E7DECE] rounded-xl space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[11px] font-bold uppercase text-[#781D26] flex items-center gap-1">
-                      <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> Event Sponsors ({(eventSponsors[currentlySelectedEvent.event_id] || []).length})
-                    </span>
-                  </div>
-
-                  {(eventSponsors[currentlySelectedEvent.event_id] || []).length === 0 ? (
-                    <p className="text-[10px] text-slate-400 italic">No sponsors assigned to this event yet. Use the directory below to tag devotees as sponsors.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {(eventSponsors[currentlySelectedEvent.event_id] || []).map((sp: any) => (
-                        <span key={sp.id} className="text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-1">
-                          {sp.name}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleEventSponsor(currentlySelectedEvent.event_id, sp.id, true)}
-                            className="text-amber-800 hover:text-red-700 ml-0.5"
-                            title="Remove sponsor tag"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
 
               {/* Action Buttons to Email Pending Attendees */}
               <div className="flex flex-wrap gap-2 pt-1">
@@ -1843,6 +1441,7 @@ export default function App() {
 
               {/* Event Specific Numbers */}
               {(() => {
+                const currentEvent = events.find((e) => e.event_id === selectedAdminEventId);
                 const eventRsvps = rsvpStats.filter((r) => r.event_id === selectedAdminEventId);
                 const eventCheckins = attendanceStats.filter((a) => a.event_id === selectedAdminEventId);
 
@@ -1973,27 +1572,24 @@ export default function App() {
               })()}
             </div>
 
-            {/* Devotee Directory & Sponsor Management */}
+            {/* Devotee Directory */}
             <div className="bg-white border border-[#E7DECE] rounded-2xl p-4">
               <div className="flex justify-between items-center mb-1">
-                <h3 className="font-serif font-bold text-slate-900 text-sm">Devotee Directory & Sponsor Management</h3>
+                <h3 className="font-serif font-bold text-slate-900 text-sm">Devotee Directory & Family Records</h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-[#C56B27]">
-                  {isSuperAdmin ? 'Full Access' : 'Organizer Limited View'}
+                  {profile?.role === 'SUPER_ADMIN' ? 'Full Access' : 'Organizer Limited View'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mb-3">
-                {isSuperAdmin
-                  ? 'Manage roles, delete accounts, view family records, and assign devotees as sponsors for the selected event.'
-                  : 'Read-only directory of devotees with basic contact, family count, and sponsor tagging.'}
+                {profile?.role === 'SUPER_ADMIN'
+                  ? 'Manage roles, view complete family records, and designate sponsors.'
+                  : 'Read-only directory of devotees with basic contact and family count.'}
               </p>
 
               <div className="space-y-3">
                 {allUsers.map((u) => {
                   const userChildren: Child[] = Array.isArray(u.children) ? u.children : [];
                   const isExpanded = expandedUser === u.id;
-                  const isSponsorForSelected = currentlySelectedEvent
-                    ? (eventSponsors[currentlySelectedEvent.event_id] || []).some((sp) => sp.id === u.id)
-                    : false;
 
                   return (
                     <div key={u.id} className="p-3 bg-[#FAF6F0] border border-[#E7DECE] rounded-xl flex flex-col gap-2">
@@ -2008,46 +1604,35 @@ export default function App() {
                           {u.phone && <p className="text-[10px] text-slate-600">📞 {u.phone}</p>}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
-                          {/* Event Sponsor Tagging Button */}
-                          {currentlySelectedEvent && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleEventSponsor(currentlySelectedEvent.event_id, u.id, isSponsorForSelected)}
-                              className={`px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 transition ${
-                                isSponsorForSelected
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                  : 'bg-slate-200 text-slate-600 hover:bg-amber-50'
-                              }`}
-                              title={`Tag as sponsor for ${currentlySelectedEvent.title}`}
-                            >
-                              <Star className={`w-3 h-3 ${isSponsorForSelected ? 'fill-amber-500 text-amber-500' : ''}`} />
-                              {isSponsorForSelected ? 'Event Sponsor' : '+ Tag Sponsor'}
-                            </button>
-                          )}
-
-                          {/* Super Admin Delete User Button */}
-                          {isSuperAdmin && u.id !== session?.user?.id && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(u.id, u.name || u.email)}
-                              className="p-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs border border-red-200 transition"
-                              title="Delete user from database"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        {profile?.role === 'SUPER_ADMIN' ? (
+                          <button
+                            onClick={() => handleToggleSponsor(u.id, u.sponsor_flag)}
+                            className={`px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 transition ${
+                              u.sponsor_flag
+                                ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
+                            <Award className="w-3 h-3" />
+                            {u.sponsor_flag ? 'Sponsor' : 'Devotee'}
+                          </button>
+                        ) : (
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            u.sponsor_flag ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'
+                          }`}>
+                            {u.sponsor_flag ? 'Sponsor' : 'Devotee'}
+                          </span>
+                        )}
                       </div>
 
-                      {isOrganizer && (
+                      {profile?.role === 'ORGANIZER' && (
                         <div className="text-[11px] text-slate-600 pt-1 border-t border-[#E7DECE]/60 flex gap-3">
                           <span>Spouse: <strong>{u.spouse_name || 'None listed'}</strong></span>
                           <span>Children: <strong>{userChildren.length}</strong></span>
                         </div>
                       )}
 
-                      {isSuperAdmin && (
+                      {profile?.role === 'SUPER_ADMIN' && (
                         <>
                           <button
                             onClick={() => setExpandedUser(isExpanded ? null : u.id)}
@@ -2104,144 +1689,34 @@ export default function App() {
               </div>
             </div>
 
-            {/* All Assembly QR Codes List (With Super Admin Delete Controls) */}
+            {/* Active Assembly QR Codes */}
             <div className="bg-white border border-[#E7DECE] rounded-2xl p-4">
-              <h3 className="font-serif font-bold text-slate-900 text-sm mb-1">All Assembly QR Codes</h3>
-              <p className="text-[11px] text-slate-500 mb-3">Launch entrance posters or delete past/expired assemblies.</p>
+              <h3 className="font-serif font-bold text-slate-900 text-sm mb-1">Active Assembly QR Codes</h3>
+              <p className="text-[11px] text-slate-500 mb-3">Launch or print the entrance check-in poster for attendees.</p>
 
               <div className="space-y-2">
-                {events.map((ev) => {
-                  const isPast = new Date(ev.date_time).getTime() < Date.now();
-                  return (
-                    <div key={ev.event_id} className="p-3 bg-[#FAF6F0] border border-[#E7DECE] rounded-xl flex justify-between items-center">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="font-bold text-slate-900 text-xs">{ev.title}</p>
-                          {isPast && (
-                            <span className="text-[8px] bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded font-bold uppercase">
-                              Expired
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-slate-500">
-                          {new Date(ev.date_time).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} • {ev.venue}
-                        </p>
-                        {ev.join_code && (
-                          <p className="text-[10px] font-mono text-[#C56B27] font-semibold mt-0.5">Code: {ev.join_code}</p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => openQRPoster(ev)}
-                          className="flex items-center gap-1 bg-[#C56B27] hover:bg-[#781D26] text-white px-2.5 py-1 rounded-lg text-xs font-bold transition shadow-sm"
-                        >
-                          <QrCode className="w-3.5 h-3.5" /> Poster
-                        </button>
-                        {isSuperAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEventPermanent(ev.event_id, ev.title)}
-                            className="p-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs border border-red-200 transition"
-                            title="Delete this event permanently"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                {events.map((ev) => (
+                  <div key={ev.event_id} className="p-3 bg-[#FAF6F0] border border-[#E7DECE] rounded-xl flex justify-between items-center">
+                    <div>
+                      <p className="font-bold text-slate-900 text-xs">{ev.title}</p>
+                      <p className="text-[10px] text-slate-500">{ev.address || ev.venue}</p>
+                      {ev.join_code && (
+                        <p className="text-[10px] font-mono text-[#C56B27] font-semibold mt-0.5">Code: {ev.join_code}</p>
+                      )}
                     </div>
-                  );
-                })}
+                    <button
+                      onClick={() => openQRPoster(ev)}
+                      className="flex items-center gap-1.5 bg-[#C56B27] hover:bg-[#781D26] text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm"
+                    >
+                      <QrCode className="w-3.5 h-3.5" /> Launch QR
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         )}
       </main>
-
-      {/* FAMILY PROFILE MISSING INFORMATION POP-UP MODAL */}
-      {showFamilyReminderPopup && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FAF6F0] border-2 border-[#C56B27] rounded-3xl p-6 w-full max-w-sm shadow-2xl relative text-center">
-            <button
-              onClick={() => setShowFamilyReminderPopup(false)}
-              className="absolute top-4 right-4 p-1.5 bg-slate-200 hover:bg-slate-300 rounded-full text-slate-700"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="w-12 h-12 mx-auto mb-2 rounded-full bg-gradient-to-tr from-[#781D26] to-[#C56B27] flex items-center justify-center text-white shadow">
-              <UserPlus className="w-6 h-6 text-amber-200" />
-            </div>
-
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#C56B27]">Profile Incomplete</p>
-            <h3 className="text-lg font-serif font-black text-[#781D26] mt-0.5">Update Family Records</h3>
-            <p className="text-xs text-slate-600 mt-1 mb-4 leading-relaxed">
-              Jai Swaminarayan! Please take a moment to add your spouse and children details to help organizers with Sabha seating, youth activities, and Mahaprasad planning.
-            </p>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFamilyReminderPopup(false);
-                  setActiveTab('profile');
-                }}
-                className="flex-1 py-2.5 bg-gradient-to-r from-[#C56B27] to-[#781D26] text-white rounded-xl text-xs font-bold shadow hover:opacity-95"
-              >
-                Update My Profile Now
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowFamilyReminderPopup(false)}
-                className="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold"
-              >
-                Later
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SPONSOR GRATITUDE POP-UP MODAL */}
-      {sponsorGratitudeEvent && (
-        <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FAF6F0] border-2 border-[#C56B27] rounded-3xl p-6 w-full max-w-sm shadow-2xl relative text-center">
-            <button
-              onClick={() => setSponsorGratitudeEvent(null)}
-              className="absolute top-4 right-4 p-1.5 bg-slate-200 hover:bg-slate-300 rounded-full text-slate-700"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="w-14 h-14 mx-auto mb-3 rounded-full bg-gradient-to-tr from-[#781D26] to-[#C56B27] flex items-center justify-center text-white shadow-lg">
-              <HeartHandshake className="w-7 h-7 text-amber-200" />
-            </div>
-
-            <span className="text-[10px] uppercase tracking-widest font-bold text-[#C56B27]">BAPS Swaminarayan Sanstha</span>
-            <h3 className="text-xl font-serif font-black text-[#781D26] mt-1">Jai Swaminarayan!</h3>
-            <p className="text-xs font-bold text-slate-800 mt-1">Thank You for Your Sponsorship</p>
-
-            <div className="my-4 p-3.5 bg-white rounded-2xl border border-[#E7DECE] text-left shadow-inner space-y-2">
-              <p className="text-xs font-bold text-slate-900">
-                {sponsorGratitudeEvent.title}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {new Date(sponsorGratitudeEvent.date_time).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })} at {sponsorGratitudeEvent.venue}
-              </p>
-              <p className="text-xs italic text-[#78281F] bg-amber-50/70 p-2 rounded-lg border border-amber-200/50 leading-relaxed">
-                "{sponsorGratitudeEvent.sponsor_message || 'Thank you for your generous sponsorship and devoted support of this Sabha.'}"
-              </p>
-            </div>
-
-            <button
-              onClick={() => setSponsorGratitudeEvent(null)}
-              className="w-full py-2.5 bg-gradient-to-r from-[#C56B27] to-[#781D26] text-white rounded-xl text-xs font-bold shadow hover:opacity-95"
-            >
-              Accept with Humility & Devotion
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* MANUAL JOIN SABHA CODE MODAL */}
       {showJoinCodeModal && (
@@ -2535,7 +2010,7 @@ export default function App() {
         >
           <User className="w-5 h-5 mb-0.5" /> Profile
         </button>
-        {(isSuperAdmin || isOrganizer) && (
+        {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ORGANIZER') && (
           <button
             onClick={() => { setActiveTab('admin'); loadAdminData(); }}
             className={`flex flex-col items-center text-xs ${activeTab === 'admin' ? 'text-[#C56B27] font-bold' : 'text-slate-400'}`}
